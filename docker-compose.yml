@@ -1,0 +1,88 @@
+services:
+  frontend:
+    build: ./frontend
+    container_name: warehouse-frontend
+    ports: ["8080:80"]
+    depends_on:
+      - product-service
+      - inventory-service
+      - order-service
+    networks: [warehouse-net]
+    restart: unless-stopped
+
+  warehouse-db:
+    image: postgres:16
+    container_name: warehouse-db
+    environment:
+      POSTGRES_DB: warehouse
+      POSTGRES_USER: warehouse
+      POSTGRES_PASSWORD: warehouse_pass
+    ports:
+      - "5432:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U warehouse -d warehouse"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [warehouse-net]
+    restart: unless-stopped
+
+  product-service:
+    build: ./product-service
+    container_name: product-service
+    environment:
+      DB_URL: jdbc:postgresql://warehouse-db:5432/warehouse
+      DB_USER: warehouse
+      DB_PASSWORD: warehouse_pass
+      SERVER_PORT: 8081
+    ports: ["8081:8081"]
+    depends_on:
+      warehouse-db:
+        condition: service_healthy
+    networks: [warehouse-net]
+    restart: unless-stopped
+
+  inventory-service:
+    build: ./inventory-service
+    container_name: inventory-service
+    environment:
+      DB_URL: jdbc:postgresql://warehouse-db:5432/warehouse
+      DB_USER: warehouse
+      DB_PASSWORD: warehouse_pass
+      SERVER_PORT: 8082
+    ports: ["8082:8082"]
+    depends_on:
+      warehouse-db:
+        condition: service_healthy
+    networks: [warehouse-net]
+    restart: unless-stopped
+
+  order-service:
+    build: ./order-service
+    container_name: order-service
+    environment:
+      DB_URL: jdbc:postgresql://warehouse-db:5432/warehouse
+      DB_USER: warehouse
+      DB_PASSWORD: warehouse_pass
+      PRODUCT_SERVICE_URL: http://product-service:8081
+      INVENTORY_SERVICE_URL: http://inventory-service:8082
+      SERVER_PORT: 8083
+    ports: ["8083:8083"]
+    depends_on:
+      warehouse-db:
+        condition: service_healthy
+      product-service:
+        condition: service_started
+      inventory-service:
+        condition: service_started
+    networks: [warehouse-net]
+    restart: unless-stopped
+
+networks:
+  warehouse-net:
+    driver: bridge
+
+volumes:
+  db_data:
